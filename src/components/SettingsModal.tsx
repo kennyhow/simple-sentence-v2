@@ -1,7 +1,8 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, useRef } from 'react';
 import type { AppSettings } from '@/lib/types';
+import { db } from '@/lib/db';
 
 interface Props {
   settings: AppSettings;
@@ -11,6 +12,65 @@ interface Props {
 
 export function SettingsModal({ settings, onSave, onClose }: Props) {
   const [form, setForm] = useState<AppSettings>({ ...settings });
+  const [importStatus, setImportStatus] = useState<string | null>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+
+  const handleExport = async () => {
+    const cards = await db.cards.toArray();
+    const srsStates = await db.srsStates.toArray();
+    const dailyStats = await db.dailyStats.toArray();
+    const settingsData = await db.settings.toArray();
+
+    const backup = {
+      version: 1,
+      exportedAt: new Date().toISOString(),
+      cards,
+      srsStates,
+      dailyStats,
+      settings: settingsData,
+    };
+
+    const blob = new Blob([JSON.stringify(backup, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `simple-sentence-backup-${new Date().toISOString().split('T')[0]}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const handleImport = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    setImportStatus(null);
+
+    try {
+      const text = await file.text();
+      const data = JSON.parse(text);
+
+      if (!data.version || !data.cards || !data.srsStates) {
+        setImportStatus('❌ Invalid backup file');
+        return;
+      }
+
+      // Clear existing data and import
+      await db.cards.clear();
+      await db.srsStates.clear();
+      await db.dailyStats.clear();
+
+      await db.cards.bulkPut(data.cards);
+      await db.srsStates.bulkPut(data.srsStates);
+      if (data.dailyStats) await db.dailyStats.bulkPut(data.dailyStats);
+
+      setImportStatus(`✅ Imported ${data.cards.length} cards, ${data.srsStates.length} SRS states`);
+    } catch {
+      setImportStatus('❌ Failed to parse backup file');
+    }
+
+    // Reset file input
+    if (fileInputRef.current) fileInputRef.current.value = '';
+  };
 
   return (
     <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50 p-4" onClick={onClose}>
@@ -90,6 +150,40 @@ export function SettingsModal({ settings, onSave, onClose }: Props) {
                 />
               </div>
             </div>
+          </fieldset>
+
+          {/* Export / Import */}
+          <fieldset className="space-y-3 border-2 border-[#FFE4C4] rounded-xl p-4">
+            <legend className="text-sm font-semibold text-[#A0522D] px-2">💾 Backup</legend>
+            <p className="text-xs text-[#A0522D]">Transfer your cards and SRS progress between devices.</p>
+
+            <div className="flex gap-2">
+              <button
+                onClick={handleExport}
+                className="flex-1 py-2 bg-[#FFE4C4] text-[#8B4513] rounded-lg font-medium text-sm hover:bg-[#FFDAB9] transition-colors"
+              >
+                📤 Export
+              </button>
+              <button
+                onClick={() => fileInputRef.current?.click()}
+                className="flex-1 py-2 bg-[#FFE4C4] text-[#8B4513] rounded-lg font-medium text-sm hover:bg-[#FFDAB9] transition-colors"
+              >
+                📥 Import
+              </button>
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept=".json"
+                onChange={handleImport}
+                className="hidden"
+              />
+            </div>
+
+            {importStatus && (
+              <p className={`text-xs font-medium ${importStatus.startsWith('✅') ? 'text-green-600' : 'text-red-600'}`}>
+                {importStatus}
+              </p>
+            )}
           </fieldset>
 
           {/* Save */}
