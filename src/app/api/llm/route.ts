@@ -122,7 +122,13 @@ export async function POST(request: NextRequest) {
         return NextResponse.json({ error: 'Invalid action' }, { status: 400 });
     }
 
-    const response = await fetch(apiUrl, {
+    // Normalize URL: auto-append /chat/completions if user gave a base URL
+    let url = apiUrl;
+    if (!url.endsWith('/chat/completions')) {
+      url = url.replace(/\/+$/, '') + '/chat/completions';
+    }
+
+    const response = await fetch(url, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
