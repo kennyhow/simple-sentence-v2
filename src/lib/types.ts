@@ -95,6 +95,7 @@ export interface LlmCardResponse {
 // ─── App Settings ───
 
 export interface AppSettings {
+  id?: string;              // DB key (always 'main')
   llm: LlmSettings;
   dailyNewCards: number;    // max new cards per day
   maxReviewsPerDay: number; // max reviews per day

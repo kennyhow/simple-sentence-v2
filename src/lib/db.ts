@@ -10,11 +10,11 @@ export class SimpleSentenceDB extends Dexie {
   constructor() {
     super('simple-sentence-v2');
 
-    this.version(1).stores({
+    this.version(2).stores({
       cards: 'id, word, reading, createdAt, rotationLevel',
       srsStates: 'cardId, nextReview, ease, interval',
       dailyStats: 'date',
-      settings: '&', // singleton
+      settings: '&id', // singleton — keyed by 'id' field
     });
   }
 }
@@ -40,5 +40,5 @@ export async function getSettings(): Promise<AppSettings> {
 }
 
 export async function saveSettings(s: AppSettings): Promise<void> {
-  await db.settings.put({ ...s, id: 'main' } as AppSettings & { id: string });
+  await db.settings.put({ ...s, id: 'main' });
 }
