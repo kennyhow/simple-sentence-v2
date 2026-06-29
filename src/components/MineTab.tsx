@@ -3,7 +3,6 @@
 import { useState, useCallback } from 'react';
 import type { AppSettings } from '@/lib/types';
 import { db } from '@/lib/db';
-import { callLlm } from '@/lib/llm';
 import { v4 as uuid } from 'uuid';
 
 interface Props {
@@ -38,11 +37,23 @@ export function MineTab({ settings, onCardMined, onCelebrate }: Props) {
     setMined(false);
 
     try {
-      const data = await callLlm({
-        settings: settings.llm,
-        action: 'paste-extract',
-        text: text.trim(),
+      const res = await fetch('/api/llm', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'paste-extract',
+          text: text.trim(),
+          apiUrl: settings.llm.apiUrl,
+          apiKey: settings.llm.apiKey,
+          model: settings.llm.model,
+        }),
       });
+
+      const data = await res.json();
+      if (data.error) {
+        setError(data.error);
+        return;
+      }
 
       const extracted: ExtractedWord[] = (data.words || []).map((w: ExtractedWord) => ({
         ...w,

@@ -3,7 +3,6 @@
 import { useState, useCallback } from 'react';
 import type { AppSettings, DictEntry, CandidateWord, CardVariation } from '@/lib/types';
 import { searchDict } from '@/lib/dict';
-import { callLlm } from '@/lib/llm';
 import { db } from '@/lib/db';
 import { v4 as uuid } from 'uuid';
 
@@ -52,11 +51,23 @@ export function LookupTab({ settings, onCardMined, onCelebrate }: Props) {
     setError(null);
 
     try {
-      const data = await callLlm({
-        settings: settings.llm,
-        action: 'lookup',
-        query: query.trim(),
+      const res = await fetch('/api/llm', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'lookup',
+          query: query.trim(),
+          apiUrl: settings.llm.apiUrl,
+          apiKey: settings.llm.apiKey,
+          model: settings.llm.model,
+        }),
       });
+
+      const data = await res.json();
+      if (data.error) {
+        setError(data.error);
+        return;
+      }
 
       setLlmCandidates(data.candidates || []);
       setStep('llm-enrich');
@@ -81,12 +92,24 @@ export function LookupTab({ settings, onCardMined, onCelebrate }: Props) {
     setError(null);
 
     try {
-      const data = await callLlm({
-        settings: settings.llm,
-        action: 'generate-card',
-        word: { word: word.word, reading: word.reading },
-        usages: usages.map(i => word.usages[i]),
+      const res = await fetch('/api/llm', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'generate-card',
+          word: { word: word.word, reading: word.reading },
+          usages: usages.map(i => word.usages[i]),
+          apiUrl: settings.llm.apiUrl,
+          apiKey: settings.llm.apiKey,
+          model: settings.llm.model,
+        }),
       });
+
+      const data = await res.json();
+      if (data.error) {
+        setError(data.error);
+        return;
+      }
 
       setVariations(data.variations || []);
       setSelectedVariation(0);
@@ -122,12 +145,24 @@ export function LookupTab({ settings, onCardMined, onCelebrate }: Props) {
     setError(null);
 
     try {
-      const data = await callLlm({
-        settings: settings.llm,
-        action: 'generate-card',
-        word: { word: word.word, reading: word.reading },
-        usages: word.usages,
+      const res = await fetch('/api/llm', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'generate-card',
+          word: { word: word.word, reading: word.reading },
+          usages: word.usages,
+          apiUrl: settings.llm.apiUrl,
+          apiKey: settings.llm.apiKey,
+          model: settings.llm.model,
+        }),
       });
+
+      const data = await res.json();
+      if (data.error) {
+        setError(data.error);
+        return;
+      }
 
       setVariations(data.variations || []);
       setSelectedVariation(0);
