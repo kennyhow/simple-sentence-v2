@@ -1,4 +1,6 @@
-import { NextRequest, NextResponse } from 'next/server';
+import type { LlmSettings, CandidateWord, CardVariation, WordUsage } from './types';
+
+// ─── System prompts (moved from API route) ───
 
 const SYSTEM_PROMPT = `You are a Japanese language tutor. The user is learning Japanese (Japanese → English).
 
@@ -85,83 +87,91 @@ Rules:
 - Return at most 30 words
 - Return ONLY valid JSON, no markdown wrapping`;
 
-export async function POST(request: NextRequest) {
+// ─── LLM client ───
+
+interface LlmCallOptions {
+  settings: LlmSettings;
+  action: 'lookup' | 'generate-card' | 'paste-extract';
+  // lookup
+  query?: string;
+  // generate-card
+  word?: { word: string; reading: string };
+  usages?: WordUsage[];
+  // paste-extract
+  text?: string;
+}
+
+/**
+ * Call an OpenAI-compatible LLM API directly from the browser.
+ * No server proxy needed — the API key lives in IndexedDB anyway.
+ */
+export async function callLlm(options: LlmCallOptions): Promise<any> {
+  const { settings, action } = options;
+
+  let systemPrompt: string;
+  let userPrompt: string;
+
+  switch (action) {
+    case 'lookup': {
+      systemPrompt = SYSTEM_PROMPT;
+      userPrompt = `Look up: ${options.query}`;
+      break;
+    }
+    case 'generate-card': {
+      systemPrompt = CARD_SYSTEM_PROMPT;
+      const usageStr = (options.usages || []).map((u: WordUsage) =>
+        `- ${u.meaning} (${u.partOfSpeech})${u.nuance ? ` [${u.nuance}]` : ''}`
+      ).join('\n');
+      userPrompt = `Word: ${options.word?.word} (${options.word?.reading})\nSelected meanings:\n${usageStr}\n\nGenerate 3 flashcard variations.`;
+      break;
+    }
+    case 'paste-extract': {
+      systemPrompt = PASTE_SYSTEM_PROMPT;
+      userPrompt = `Extract words from this text:\n\n${options.text}`;
+      break;
+    }
+    default:
+      throw new Error(`Unknown action: ${action}`);
+  }
+
+  const response = await fetch(settings.apiUrl, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'Authorization': `Bearer ${settings.apiKey}`,
+    },
+    body: JSON.stringify({
+      model: settings.model || 'deepseek-chat',
+      messages: [
+        { role: 'system', content: systemPrompt },
+        { role: 'user', content: userPrompt },
+      ],
+      temperature: 0.7,
+      max_tokens: 4096,
+    }),
+  });
+
+  if (!response.ok) {
+    const errText = await response.text();
+    throw new Error(`LLM API error: ${response.status} — ${errText}`);
+  }
+
+  const data = await response.json();
+  const content = data.choices?.[0]?.message?.content;
+
+  if (!content) {
+    throw new Error('Empty response from LLM');
+  }
+
+  // Parse the JSON from the LLM response
+  let jsonStr = content.trim();
+  if (jsonStr.startsWith('```')) {
+    jsonStr = jsonStr.replace(/^```\w*\n?/, '').replace(/\n?```$/, '');
+  }
+
   try {
-    const body = await request.json();
-    const { action, query, word, usages, text, apiUrl, apiKey, model } = body;
-
-    if (!apiUrl || !apiKey) {
-      return NextResponse.json({ error: 'LLM not configured. Set API URL and key in Settings.' }, { status: 400 });
-    }
-
-    let systemPrompt: string;
-    let userPrompt: string;
-
-    switch (action) {
-      case 'lookup': {
-        systemPrompt = SYSTEM_PROMPT;
-        userPrompt = `Look up: ${query}`;
-        break;
-      }
-      case 'generate-card': {
-        systemPrompt = CARD_SYSTEM_PROMPT;
-        const usageStr = usages.map((u: { meaning: string; partOfSpeech: string; nuance?: string }) =>
-          `- ${u.meaning} (${u.partOfSpeech})${u.nuance ? ` [${u.nuance}]` : ''}`
-        ).join('\n');
-        userPrompt = `Word: ${word.word} (${word.reading})\nSelected meanings:\n${usageStr}\n\nGenerate 3 flashcard variations.`;
-        break;
-      }
-      case 'paste-extract': {
-        systemPrompt = PASTE_SYSTEM_PROMPT;
-        userPrompt = `Extract words from this text:\n\n${text}`;
-        break;
-      }
-      default:
-        return NextResponse.json({ error: 'Invalid action' }, { status: 400 });
-    }
-
-    const response = await fetch(apiUrl, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'Authorization': `Bearer ${apiKey}`,
-      },
-      body: JSON.stringify({
-        model: model || 'deepseek-chat',
-        messages: [
-          { role: 'system', content: systemPrompt },
-          { role: 'user', content: userPrompt },
-        ],
-        temperature: 0.7,
-        max_tokens: 4096,
-      }),
-    });
-
-    if (!response.ok) {
-      const errText = await response.text();
-      return NextResponse.json({ error: `LLM API error: ${response.status} — ${errText}` }, { status: 502 });
-    }
-
-    const data = await response.json();
-    const content = data.choices?.[0]?.message?.content;
-
-    if (!content) {
-      return NextResponse.json({ error: 'Empty response from LLM' }, { status: 502 });
-    }
-
-    // Parse the JSON from the LLM response
-    let jsonStr = content.trim();
-    if (jsonStr.startsWith('```')) {
-      jsonStr = jsonStr.replace(/^```\w*\n?/, '').replace(/\n?```$/, '');
-    }
-
-    try {
-      const parsed = JSON.parse(jsonStr);
-      return NextResponse.json(parsed);
-    } catch {
-      return NextResponse.json({ error: 'Failed to parse LLM response', raw: jsonStr }, { status: 502 });
-    }
-  } catch (err: any) {
-    return NextResponse.json({ error: err.message || 'Internal error' }, { status: 500 });
+    return JSON.parse(jsonStr);
+  } catch {
+    throw new Error('Failed to parse LLM response');
   }
 }
